@@ -2,12 +2,15 @@ package com.taskbrief.ai
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.os.Bundle
 import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -39,11 +42,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -131,6 +136,8 @@ fun CreateTaskScreen(
     var generationMode by remember { mutableStateOf(GenerationMode.Prompt) }
     var isGenerating by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
+    var latestPhoto by remember { mutableStateOf<Bitmap?>(null) }
+    var photoCount by remember { mutableStateOf(0) }
 
     val audioPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -152,6 +159,28 @@ fun CreateTaskScreen(
             input = listOf(input, matches.first())
                 .filter { it.isNotBlank() }
                 .joinToString("\n\n")
+        }
+    }
+
+    val photoLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.TakePicturePreview()
+    ) { bitmap ->
+        if (bitmap != null) {
+            latestPhoto = bitmap
+            photoCount += 1
+            status = "Фото додано. OCR для тексту з фото буде наступним кроком."
+        } else {
+            status = "Фото не додано."
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            photoLauncher.launch(null)
+        } else {
+            status = "Без дозволу на камеру фото не працюватиме."
         }
     }
 
@@ -228,11 +257,35 @@ fun CreateTaskScreen(
 
             OutlinedButton(
                 onClick = {
-                    status = "Фото/OCR буде додано наступним кроком: CameraX + ML Kit."
+                    val permission = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.CAMERA
+                    )
+                    if (permission == PackageManager.PERMISSION_GRANTED) {
+                        photoLauncher.launch(null)
+                    } else {
+                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                    }
                 },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Додати фото")
+                Text("Зробити фото")
+            }
+
+            latestPhoto?.let { bitmap ->
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text("Додано фото: $photoCount", fontWeight = FontWeight.SemiBold)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Image(
+                            bitmap = bitmap.asImageBitmap(),
+                            contentDescription = "Останнє додане фото",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(180.dp)
+                        )
+                    }
+                }
             }
 
             OutputTypeSelector(
