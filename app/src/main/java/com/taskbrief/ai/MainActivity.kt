@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -271,7 +271,7 @@ fun OutputTypeSelector(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Формат результату", fontWeight = FontWeight.SemiBold)
-        OutputType.entries.chunked(2).forEach { rowItems ->
+        OutputType.values().toList().chunked(2).forEach { rowItems ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 rowItems.forEach { type ->
                     val selected = selectedType == type
@@ -380,7 +380,7 @@ fun HistoryScreen(
                 Text("Поки немає збережених задач.")
             } else {
                 history.forEach { task ->
-                    Card(onClick = { onOpen(task) }) {
+                    Card(modifier = Modifier.clickable { onOpen(task) }) {
                         Column(modifier = Modifier.padding(14.dp)) {
                             Text(task.title, fontWeight = FontWeight.SemiBold)
                             Spacer(modifier = Modifier.height(4.dp))
