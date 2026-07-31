@@ -49,6 +49,9 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -138,6 +141,8 @@ fun CreateTaskScreen(
     var status by remember { mutableStateOf("") }
     var latestPhoto by remember { mutableStateOf<Bitmap?>(null) }
     var photoCount by remember { mutableStateOf(0) }
+    var latestOcrText by remember { mutableStateOf("") }
+    val textRecognizer = remember { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
 
     val audioPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -168,7 +173,29 @@ fun CreateTaskScreen(
         if (bitmap != null) {
             latestPhoto = bitmap
             photoCount += 1
-            status = "Фото додано. OCR для тексту з фото буде наступним кроком."
+            status = "Фото додано. Розпізнаю текст із фото..."
+
+            val image = InputImage.fromBitmap(bitmap, 0)
+            textRecognizer.process(image)
+                .addOnSuccessListener { result ->
+                    val recognizedText = result.text.trim()
+                    latestOcrText = recognizedText
+
+                    if (recognizedText.isBlank()) {
+                        status = "Фото додано, але текст не розпізнано. Можна додати опис голосом або вручну."
+                    } else {
+                        input = listOf(
+                            input,
+                            "Текст із фото:\n$recognizedText"
+                        )
+                            .filter { it.isNotBlank() }
+                            .joinToString("\n\n")
+                        status = "Текст із фото розпізнано й додано до опису задачі."
+                    }
+                }
+                .addOnFailureListener { error ->
+                    status = "Не вдалося розпізнати текст із фото: ${error.message ?: "невідома помилка"}"
+                }
         } else {
             status = "Фото не додано."
         }
@@ -284,6 +311,11 @@ fun CreateTaskScreen(
                                 .fillMaxWidth()
                                 .height(180.dp)
                         )
+                        if (latestOcrText.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text("Розпізнаний текст:", fontWeight = FontWeight.SemiBold)
+                            Text(latestOcrText, style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
             }
