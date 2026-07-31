@@ -44,15 +44,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONObject
-import java.io.IOException
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -73,10 +65,16 @@ enum class OutputType(val label: String) {
     Consultation("Консультація")
 }
 
+enum class GenerationMode(val label: String) {
+    Local("Сформувати локально"),
+    Prompt("Промпт для ChatGPT")
+}
+
 data class DraftTask(
     val title: String,
     val input: String,
     val outputType: OutputType,
+    val generationMode: GenerationMode,
     val result: String
 )
 
@@ -130,6 +128,7 @@ fun CreateTaskScreen(
     var title by remember { mutableStateOf("") }
     var input by remember { mutableStateOf("") }
     var selectedType by remember { mutableStateOf(OutputType.TechSpec) }
+    var generationMode by remember { mutableStateOf(GenerationMode.Prompt) }
     var isGenerating by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
 
@@ -241,16 +240,29 @@ fun CreateTaskScreen(
                 onSelect = { selectedType = it }
             )
 
+            GenerationModeSelector(
+                selectedMode = generationMode,
+                onSelect = { generationMode = it }
+            )
+
             Button(
                 onClick = {
                     isGenerating = true
                     status = "Формую структурований текст..."
                     scope.launch {
-                        val generated = AiBriefGenerator.generate(
-                            title = title.ifBlank { "Нова задача" },
-                            input = input,
-                            outputType = selectedType
-                        )
+                        val generated = when (generationMode) {
+                            GenerationMode.Local -> LocalBriefGenerator.generate(
+                                title = title.ifBlank { "Нова задача" },
+                                input = input,
+                                outputType = selectedType
+                            )
+
+                            GenerationMode.Prompt -> ChatGptPromptBuilder.build(
+                                title = title.ifBlank { "Нова задача" },
+                                input = input,
+                                outputType = selectedType
+                            )
+                        }
                         isGenerating = false
                         status = ""
                         onGenerated(
@@ -258,6 +270,7 @@ fun CreateTaskScreen(
                                 title = title.ifBlank { "Нова задача" },
                                 input = input,
                                 outputType = selectedType,
+                                generationMode = generationMode,
                                 result = generated
                             )
                         )
@@ -266,13 +279,44 @@ fun CreateTaskScreen(
                 enabled = input.isNotBlank() && !isGenerating,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(if (isGenerating) "Генерація..." else "Сформувати")
+                Text(if (isGenerating) "Генерація..." else generationMode.label)
             }
 
             if (status.isNotBlank()) {
                 Text(status, style = MaterialTheme.typography.bodySmall)
             }
         }
+    }
+}
+
+@Composable
+fun GenerationModeSelector(
+    selectedMode: GenerationMode,
+    onSelect: (GenerationMode) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Режим", fontWeight = FontWeight.SemiBold)
+        GenerationMode.values().forEach { mode ->
+            if (selectedMode == mode) {
+                Button(
+                    onClick = { onSelect(mode) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(mode.label)
+                }
+            } else {
+                OutlinedButton(
+                    onClick = { onSelect(mode) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(mode.label)
+                }
+            }
+        }
+        Text(
+            "Без backend: підготує готовий промпт, який можна вставити в ChatGPT.",
+            style = MaterialTheme.typography.bodySmall
+        )
     }
 }
 
@@ -337,6 +381,7 @@ fun ResultScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(task?.outputType?.label ?: "", fontWeight = FontWeight.SemiBold)
+            Text(task?.generationMode?.label ?: "", style = MaterialTheme.typography.bodySmall)
 
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                 Text(
@@ -554,54 +599,43 @@ object LocalBriefGenerator {
     """.trimIndent()
 }
 
-object AiBriefGenerator {
-    private val client = OkHttpClient()
-    private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+object ChatGptPromptBuilder {
+    fun build(title: String, input: String, outputType: OutputType): String {
+        return """
+            Ти досвідчений бізнес-аналітик, продуктовий менеджер і технічний консультант.
 
-    suspend fun generate(title: String, input: String, outputType: OutputType): String {
-        val baseUrl = BuildConfig.TASKBRIEF_API_BASE_URL.trimEnd('/')
+            Допоможи перетворити сирий опис користувача в структурований матеріал для розробника.
 
-        if (baseUrl.contains("example.workers.dev")) {
-            return LocalBriefGenerator.generate(title, input, outputType) + "\n\n---\nAI API ще не налаштовано. Замініть TASKBRIEF_API_BASE_URL на URL вашого Cloudflare Worker."
-        }
+            Назва задачі:
+            $title
 
-        return try {
-            requestAi(baseUrl, title, input, outputType)
-        } catch (error: Exception) {
-            LocalBriefGenerator.generate(title, input, outputType) +
-                "\n\n---\nAI-запит не виконався: ${error.message ?: "невідома помилка"}"
-        }
-    }
+            Бажаний формат результату:
+            ${outputType.label}
 
-    private suspend fun requestAi(
-        baseUrl: String,
-        title: String,
-        input: String,
-        outputType: OutputType
-    ): String = withContext(Dispatchers.IO) {
-        val payload = JSONObject()
-            .put("title", title)
-            .put("input", input)
-            .put("outputType", outputType.name)
-            .toString()
+            Сирий опис користувача:
+            $input
 
-        val request = Request.Builder()
-            .url(baseUrl)
-            .post(payload.toRequestBody(jsonMediaType))
-            .build()
+            Вимоги до відповіді:
+            - пиши українською;
+            - не вигадуй факти, якщо даних бракує;
+            - явно відділяй підтверджене від припущень;
+            - якщо чогось не вистачає, додай блок "Уточнюючі питання";
+            - результат має бути зрозумілий для передачі розробнику;
+            - не ускладнюй MVP зайвими функціями;
+            - запропонуй найпростіший перший крок реалізації.
 
-        client.newCall(request).execute().use { response ->
-            val body = response.body?.string().orEmpty()
-            if (!response.isSuccessful) {
-                throw IOException("HTTP ${response.code}: $body")
-            }
-
-            val result = JSONObject(body).optString("result")
-            if (result.isBlank()) {
-                throw IOException("Порожня відповідь AI")
-            }
-
-            result
-        }
+            Структуруй відповідь так:
+            1. Короткий зміст задачі
+            2. Мета
+            3. Цільові користувачі
+            4. Основний сценарій
+            5. Функціональні вимоги
+            6. Нефункціональні вимоги
+            7. Дані та інтеграції
+            8. Acceptance criteria
+            9. Ризики
+            10. Уточнюючі питання
+            11. Рекомендований MVP
+        """.trimIndent()
     }
 }
