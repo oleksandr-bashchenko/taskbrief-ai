@@ -224,8 +224,9 @@ fun CreateTaskScreen(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            latestPhotoUri = createCapturePhotoUri(context)
-            photoLauncher.launch(latestPhotoUri)
+            val captureUri = createCapturePhotoUri(context)
+            latestPhotoUri = captureUri
+            photoLauncher.launch(captureUri)
         } else {
             status = "Без дозволу на камеру фото не працюватиме."
         }
@@ -309,8 +310,9 @@ fun CreateTaskScreen(
                         Manifest.permission.CAMERA
                     )
                     if (permission == PackageManager.PERMISSION_GRANTED) {
-                        latestPhotoUri = createCapturePhotoUri(context)
-                        photoLauncher.launch(latestPhotoUri)
+                        val captureUri = createCapturePhotoUri(context)
+                        latestPhotoUri = captureUri
+                        photoLauncher.launch(captureUri)
                     } else {
                         cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                     }
