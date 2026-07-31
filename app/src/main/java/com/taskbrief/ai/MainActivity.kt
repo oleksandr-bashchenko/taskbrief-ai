@@ -44,8 +44,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.io.IOException
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -239,8 +246,7 @@ fun CreateTaskScreen(
                     isGenerating = true
                     status = "Формую структурований текст..."
                     scope.launch {
-                        delay(650)
-                        val generated = LocalBriefGenerator.generate(
+                        val generated = AiBriefGenerator.generate(
                             title = title.ifBlank { "Нова задача" },
                             input = input,
                             outputType = selectedType
@@ -546,4 +552,56 @@ object LocalBriefGenerator {
         Наступний крок:
         Відповісти на уточнюючі питання і сформувати коротке ТЗ.
     """.trimIndent()
+}
+
+object AiBriefGenerator {
+    private val client = OkHttpClient()
+    private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+
+    suspend fun generate(title: String, input: String, outputType: OutputType): String {
+        val baseUrl = BuildConfig.TASKBRIEF_API_BASE_URL.trimEnd('/')
+
+        if (baseUrl.contains("example.workers.dev")) {
+            return LocalBriefGenerator.generate(title, input, outputType) + "\n\n---\nAI API ще не налаштовано. Замініть TASKBRIEF_API_BASE_URL на URL вашого Cloudflare Worker."
+        }
+
+        return try {
+            requestAi(baseUrl, title, input, outputType)
+        } catch (error: Exception) {
+            LocalBriefGenerator.generate(title, input, outputType) +
+                "\n\n---\nAI-запит не виконався: ${error.message ?: "невідома помилка"}"
+        }
+    }
+
+    private suspend fun requestAi(
+        baseUrl: String,
+        title: String,
+        input: String,
+        outputType: OutputType
+    ): String = withContext(Dispatchers.IO) {
+        val payload = JSONObject()
+            .put("title", title)
+            .put("input", input)
+            .put("outputType", outputType.name)
+            .toString()
+
+        val request = Request.Builder()
+            .url(baseUrl)
+            .post(payload.toRequestBody(jsonMediaType))
+            .build()
+
+        client.newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw IOException("HTTP ${response.code}: $body")
+            }
+
+            val result = JSONObject(body).optString("result")
+            if (result.isBlank()) {
+                throw IOException("Порожня відповідь AI")
+            }
+
+            result
+        }
+    }
 }
