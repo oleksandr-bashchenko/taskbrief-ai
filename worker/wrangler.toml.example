@@ -1,0 +1,6 @@
+name = "taskbrief-ai-proxy"
+main = "openai-proxy.js"
+compatibility_date = "2026-07-31"
+
+[vars]
+OPENAI_MODEL = "gpt-5-mini"
