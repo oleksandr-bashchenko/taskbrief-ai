@@ -5,6 +5,8 @@ import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Bundle
 import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
@@ -88,6 +90,7 @@ data class DraftTask(
     val outputType: OutputType,
     val generationMode: GenerationMode,
     val photo: Bitmap?,
+    val photoUri: Uri?,
     val result: String
 )
 
@@ -145,6 +148,7 @@ fun CreateTaskScreen(
     var isGenerating by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var latestPhoto by remember { mutableStateOf<Bitmap?>(null) }
+    var latestPhotoUri by remember { mutableStateOf<Uri?>(null) }
     var photoCount by remember { mutableStateOf(0) }
     var latestOcrText by remember { mutableStateOf("") }
     val textRecognizer = remember { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
@@ -173,14 +177,24 @@ fun CreateTaskScreen(
     }
 
     val photoLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.TakePicturePreview()
-    ) { bitmap ->
-        if (bitmap != null) {
+        ActivityResultContracts.TakePicture()
+    ) { saved ->
+        val uri = latestPhotoUri
+        if (saved && uri != null) {
+            val bitmap = context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream)
+            }
+
+            if (bitmap == null) {
+                status = "Фото збережено, але не вдалося відкрити файл."
+                return@rememberLauncherForActivityResult
+            }
+
             latestPhoto = bitmap
             photoCount += 1
             status = "Фото додано. Розпізнаю текст із фото..."
 
-            val image = InputImage.fromBitmap(bitmap, 0)
+            val image = InputImage.fromFilePath(context, uri)
             textRecognizer.process(image)
                 .addOnSuccessListener { result ->
                     val recognizedText = result.text.trim()
@@ -210,7 +224,8 @@ fun CreateTaskScreen(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            photoLauncher.launch(null)
+            latestPhotoUri = createCapturePhotoUri(context)
+            photoLauncher.launch(latestPhotoUri)
         } else {
             status = "Без дозволу на камеру фото не працюватиме."
         }
@@ -294,7 +309,8 @@ fun CreateTaskScreen(
                         Manifest.permission.CAMERA
                     )
                     if (permission == PackageManager.PERMISSION_GRANTED) {
-                        photoLauncher.launch(null)
+                        latestPhotoUri = createCapturePhotoUri(context)
+                        photoLauncher.launch(latestPhotoUri)
                     } else {
                         cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                     }
@@ -362,6 +378,7 @@ fun CreateTaskScreen(
                                 outputType = selectedType,
                                 generationMode = generationMode,
                                 photo = latestPhoto,
+                                photoUri = latestPhotoUri,
                                 result = generated
                             )
                         )
@@ -501,10 +518,15 @@ fun ResultScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
                     onClick = {
-                        val photo = task?.photo ?: return@OutlinedButton
-                        sharePhoto(context, photo)
+                        val photoUri = task?.photoUri
+                        val photo = task?.photo
+                        if (photoUri != null) {
+                            sharePhotoUri(context, photoUri)
+                        } else if (photo != null) {
+                            sharePhoto(context, photo)
+                        }
                     },
-                    enabled = task?.photo != null
+                    enabled = task?.photo != null || task?.photoUri != null
                 ) {
                     Text("Фото")
                 }
@@ -512,7 +534,10 @@ fun ResultScreen(
                 OutlinedButton(
                     onClick = {
                         val photo = task?.photo
-                        if (photo != null) {
+                        val photoUri = task?.photoUri
+                        if (photoUri != null) {
+                            shareTextAndPhotoUri(context, result, photoUri)
+                        } else if (photo != null) {
                             shareTextAndPhoto(context, result, photo)
                         } else {
                             shareText(context, result)
@@ -524,7 +549,7 @@ fun ResultScreen(
                 }
             }
 
-            if (task?.photo != null) {
+            if (task?.photo != null || task?.photoUri != null) {
                 Text(
                     "Якщо застосунок не прикріпив фото разом із текстом, спочатку надішліть фото, потім промпт.",
                     style = MaterialTheme.typography.bodySmall
@@ -778,6 +803,18 @@ fun saveBitmapForSharing(context: android.content.Context, bitmap: Bitmap): andr
     )
 }
 
+fun createCapturePhotoUri(context: android.content.Context): Uri {
+    val directory = File(context.cacheDir, "captured_images").apply {
+        mkdirs()
+    }
+    val file = File(directory, "taskbrief_capture_${System.currentTimeMillis()}.jpg")
+    return FileProvider.getUriForFile(
+        context,
+        "${context.packageName}.fileprovider",
+        file
+    )
+}
+
 fun shareText(context: android.content.Context, text: String) {
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
@@ -797,8 +834,29 @@ fun sharePhoto(context: android.content.Context, bitmap: Bitmap) {
     context.startActivity(Intent.createChooser(intent, "Поділитися фото"))
 }
 
+fun sharePhotoUri(context: android.content.Context, photoUri: Uri) {
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "image/jpeg"
+        putExtra(Intent.EXTRA_STREAM, photoUri)
+        clipData = ClipData.newUri(context.contentResolver, "TaskBrief photo", photoUri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(intent, "Поділитися фото"))
+}
+
 fun shareTextAndPhoto(context: android.content.Context, text: String, bitmap: Bitmap) {
     val photoUri = saveBitmapForSharing(context, bitmap)
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "*/*"
+        putExtra(Intent.EXTRA_TEXT, text)
+        putExtra(Intent.EXTRA_STREAM, photoUri)
+        clipData = ClipData.newUri(context.contentResolver, "TaskBrief photo", photoUri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(intent, "Поділитися текстом і фото"))
+}
+
+fun shareTextAndPhotoUri(context: android.content.Context, text: String, photoUri: Uri) {
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "*/*"
         putExtra(Intent.EXTRA_TEXT, text)
