@@ -1,6 +1,7 @@
 package com.taskbrief.ai
 
 import android.Manifest
+import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -49,10 +50,13 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.launch
+import java.io.File
+import java.io.FileOutputStream
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -83,6 +87,7 @@ data class DraftTask(
     val input: String,
     val outputType: OutputType,
     val generationMode: GenerationMode,
+    val photo: Bitmap?,
     val result: String
 )
 
@@ -356,6 +361,7 @@ fun CreateTaskScreen(
                                 input = input,
                                 outputType = selectedType,
                                 generationMode = generationMode,
+                                photo = latestPhoto,
                                 result = generated
                             )
                         )
@@ -484,9 +490,25 @@ fun ResultScreen(
                 }
                 OutlinedButton(
                     onClick = {
-                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, result)
+                        val photo = task?.photo
+                        val sendIntent = if (photo != null) {
+                            val photoUri = saveBitmapForSharing(context, photo)
+                            Intent(Intent.ACTION_SEND).apply {
+                                type = "image/png"
+                                putExtra(Intent.EXTRA_TEXT, result)
+                                putExtra(Intent.EXTRA_STREAM, photoUri)
+                                clipData = ClipData.newUri(
+                                    context.contentResolver,
+                                    "TaskBrief photo",
+                                    photoUri
+                                )
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                        } else {
+                            Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, result)
+                            }
                         }
                         context.startActivity(Intent.createChooser(sendIntent, "Поділитися"))
                     },
@@ -708,6 +730,9 @@ object ChatGptPromptBuilder {
             - результат має бути зрозумілий для передачі розробнику;
             - не ускладнюй MVP зайвими функціями;
             - запропонуй найпростіший перший крок реалізації.
+            - якщо до повідомлення прикріплено фото, проаналізуй також саме зображення;
+            - якщо фото містить схему, екран, нотатку або документ, врахуй структуру, підписи та взаємозв'язки;
+            - якщо фото нечітке або даних із нього недостатньо, додай це в уточнюючі питання.
 
             Структуруй відповідь так:
             1. Короткий зміст задачі
@@ -723,4 +748,19 @@ object ChatGptPromptBuilder {
             11. Рекомендований MVP
         """.trimIndent()
     }
+}
+
+fun saveBitmapForSharing(context: android.content.Context, bitmap: Bitmap): android.net.Uri {
+    val directory = File(context.cacheDir, "shared_images").apply {
+        mkdirs()
+    }
+    val file = File(directory, "taskbrief_photo.png")
+    FileOutputStream(file).use { stream ->
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+    }
+    return FileProvider.getUriForFile(
+        context,
+        "${context.packageName}.fileprovider",
+        file
+    )
 }
