@@ -490,32 +490,45 @@ fun ResultScreen(
                 }
                 OutlinedButton(
                     onClick = {
-                        val photo = task?.photo
-                        val sendIntent = if (photo != null) {
-                            val photoUri = saveBitmapForSharing(context, photo)
-                            Intent(Intent.ACTION_SEND).apply {
-                                type = "image/png"
-                                putExtra(Intent.EXTRA_TEXT, result)
-                                putExtra(Intent.EXTRA_STREAM, photoUri)
-                                clipData = ClipData.newUri(
-                                    context.contentResolver,
-                                    "TaskBrief photo",
-                                    photoUri
-                                )
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            }
-                        } else {
-                            Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, result)
-                            }
-                        }
-                        context.startActivity(Intent.createChooser(sendIntent, "Поділитися"))
+                        shareText(context, result)
                     },
                     enabled = result.isNotBlank()
                 ) {
-                    Text("Поділитися")
+                    Text("Текст")
                 }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        val photo = task?.photo ?: return@OutlinedButton
+                        sharePhoto(context, photo)
+                    },
+                    enabled = task?.photo != null
+                ) {
+                    Text("Фото")
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        val photo = task?.photo
+                        if (photo != null) {
+                            shareTextAndPhoto(context, result, photo)
+                        } else {
+                            shareText(context, result)
+                        }
+                    },
+                    enabled = result.isNotBlank()
+                ) {
+                    Text("Текст + фото")
+                }
+            }
+
+            if (task?.photo != null) {
+                Text(
+                    "Якщо застосунок не прикріпив фото разом із текстом, спочатку надішліть фото, потім промпт.",
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
 
             OutlinedButton(onClick = onBack) { Text("Нова задача") }
@@ -763,4 +776,35 @@ fun saveBitmapForSharing(context: android.content.Context, bitmap: Bitmap): andr
         "${context.packageName}.fileprovider",
         file
     )
+}
+
+fun shareText(context: android.content.Context, text: String) {
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, text)
+    }
+    context.startActivity(Intent.createChooser(intent, "Поділитися текстом"))
+}
+
+fun sharePhoto(context: android.content.Context, bitmap: Bitmap) {
+    val photoUri = saveBitmapForSharing(context, bitmap)
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "image/png"
+        putExtra(Intent.EXTRA_STREAM, photoUri)
+        clipData = ClipData.newUri(context.contentResolver, "TaskBrief photo", photoUri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(intent, "Поділитися фото"))
+}
+
+fun shareTextAndPhoto(context: android.content.Context, text: String, bitmap: Bitmap) {
+    val photoUri = saveBitmapForSharing(context, bitmap)
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "*/*"
+        putExtra(Intent.EXTRA_TEXT, text)
+        putExtra(Intent.EXTRA_STREAM, photoUri)
+        clipData = ClipData.newUri(context.contentResolver, "TaskBrief photo", photoUri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(intent, "Поділитися текстом і фото"))
 }
