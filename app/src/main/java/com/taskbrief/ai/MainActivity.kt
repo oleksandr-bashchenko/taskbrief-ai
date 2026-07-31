@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -152,6 +154,7 @@ fun CreateTaskScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .statusBarsPadding()
                     .padding(16.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -164,6 +167,7 @@ fun CreateTaskScreen(
             modifier = Modifier
                 .padding(padding)
                 .padding(16.dp)
+                .navigationBarsPadding()
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -192,7 +196,8 @@ fun CreateTaskScreen(
                 OutlinedButton(
                     onClick = {
                         audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                    }
+                    },
+                    modifier = Modifier.weight(1f)
                 ) {
                     Text("Дозвіл на голос")
                 }
@@ -208,7 +213,8 @@ fun CreateTaskScreen(
                             putExtra(RecognizerIntent.EXTRA_PROMPT, "Опиши задачу")
                         }
                         speechLauncher.launch(intent)
-                    }
+                    },
+                    modifier = Modifier.weight(1f)
                 ) {
                     Text("Голос")
                 }
@@ -271,15 +277,21 @@ fun OutputTypeSelector(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Формат результату", fontWeight = FontWeight.SemiBold)
-        OutputType.values().toList().chunked(2).forEach { rowItems ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                rowItems.forEach { type ->
-                    val selected = selectedType == type
-                    if (selected) {
-                        Button(onClick = { onSelect(type) }) { Text(type.label) }
-                    } else {
-                        OutlinedButton(onClick = { onSelect(type) }) { Text(type.label) }
-                    }
+        OutputType.values().forEach { type ->
+            val selected = selectedType == type
+            if (selected) {
+                Button(
+                    onClick = { onSelect(type) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(type.label)
+                }
+            } else {
+                OutlinedButton(
+                    onClick = { onSelect(type) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(type.label)
                 }
             }
         }
@@ -301,6 +313,7 @@ fun ResultScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .statusBarsPadding()
                     .padding(16.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -313,6 +326,7 @@ fun ResultScreen(
             modifier = Modifier
                 .padding(padding)
                 .padding(16.dp)
+                .navigationBarsPadding()
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -362,6 +376,7 @@ fun HistoryScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .statusBarsPadding()
                     .padding(16.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -373,7 +388,8 @@ fun HistoryScreen(
         Column(
             modifier = Modifier
                 .padding(padding)
-                .padding(16.dp),
+                .padding(16.dp)
+                .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (history.isEmpty()) {
